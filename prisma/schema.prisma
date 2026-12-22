@@ -1,0 +1,259 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum JobCategory {
+  ART
+  Pertukangan
+  Penjaga_Toko @map("Penjaga Toko")
+  Bongkar_Muat @map("Bongkar Muat")
+  Perkebunan
+  Lainnya
+}
+
+enum DistrictCilegon {
+  Citangkil
+  Jombang
+  Cibeber
+  Cilegon
+  Ciwandan
+  Gerogol
+  Pulomerak
+  Purwakarta
+}
+
+enum WagePeriod {
+  hari
+  minggu
+  bulan
+  borongan
+}
+
+enum JobStatus {
+  pending
+  high_risk
+  active
+  rejected
+  expired
+  closed
+}
+
+enum ModerationRiskLevel {
+  normal
+  high_risk
+}
+
+enum ReportReason {
+  FEE_DEMAND     @map("Meminta uang atau biaya")
+  SCAM_FAKE      @map("Lowongan fiktif atau penipuan")
+  DISCRIMINATION @map("Diskriminasi usia atau fisik")
+}
+
+enum ReportStatus {
+  open
+  resolved_takedown
+  dismissed
+}
+
+enum ModeratorRole {
+  moderator_admin
+  moderator_reviewer
+}
+
+enum DataRequestType {
+  update_data
+  delete_and_close
+}
+
+enum DataRequestStatus {
+  pending
+  completed
+  rejected
+}
+
+model JobListing {
+  id                       String              @id @default(cuid())
+  code                     String              @unique
+  title                    String              @db.VarChar(60)
+  category                 JobCategory
+  employerName             String              @default("Pemberi Kerja")
+  district                 DistrictCilegon
+  wageAmount               Int
+  wagePeriod               WagePeriod
+  scheduleText             String
+  breakText                String?
+  tasks                    String[]
+  tasksDescription         String
+  whatsappNumber           String?
+  whatsappHash             String?
+  consentAccepted          Boolean             @default(false)
+  consentRecordedAt        DateTime?
+  isVerified               Boolean             @default(false)
+  status                   JobStatus           @default(pending)
+  riskLevel                ModerationRiskLevel @default(normal)
+  flaggedReason            String?
+  flaggedPhrases           String[]            @default([])
+  rejectionReason          String?
+  assistedByKaderId        String?
+  residentConsentConfirmed Boolean             @default(false)
+  submittedAt              DateTime            @default(now())
+  moderationSlaDueAt       DateTime
+  approvedAt               DateTime?
+  expiresAt                DateTime?
+  closedAt                 DateTime?
+  contactHiddenAt          DateTime?
+  contactDeleteAfter       DateTime?
+  contactDeletedAt         DateTime?
+  updatedAt                DateTime            @updatedAt
+
+  reports CitizenReport[]
+
+  @@index([status, district, category])
+  @@index([status, approvedAt(sort: Desc)])
+  @@index([whatsappHash])
+  @@index([contactDeleteAfter, contactDeletedAt])
+}
+
+model OtpVerification {
+  id         String    @id @default(cuid())
+  phoneHash  String
+  purpose    String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  verifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phoneHash, purpose, createdAt(sort: Desc)])
+}
+
+model KaderProfile {
+  id             String          @id @default(cuid())
+  kaderId        String          @unique
+  displayName    String
+  district       DistrictCilegon
+  whatsappHash   String
+  whatsappMasked String
+  isActive       Boolean         @default(true)
+  createdAt      DateTime        @default(now())
+
+  assistanceRecords KaderAssistanceRecord[]
+}
+
+model KaderCitizenRegistration {
+  id                 String          @id @default(cuid())
+  kaderId            String
+  residentName       String
+  district           DistrictCilegon
+  jobInterest        String
+  whatsappNumber     String?
+  whatsappHash       String?
+  isAdultConfirmed   Boolean
+  consentRecorded    Boolean
+  consentRecordedAt  DateTime
+  contactDeleteAfter DateTime?
+  contactDeletedAt   DateTime?
+  createdAt          DateTime        @default(now())
+
+  @@index([kaderId, createdAt(sort: Desc)])
+}
+
+model KaderAssistanceRecord {
+  id           String          @id @default(cuid())
+  recordCode   String          @unique
+  kaderId      String
+  residentName String
+  activityType String
+  district     DistrictCilegon
+  jobId        String?
+  recordedAt   DateTime        @default(now())
+
+  kader KaderProfile @relation(fields: [kaderId], references: [kaderId], onDelete: Cascade)
+
+  @@index([kaderId, recordedAt(sort: Desc)])
+}
+
+model ModeratorAccount {
+  id           String        @id @default(cuid())
+  moderatorId  String        @unique
+  displayName  String
+  role         ModeratorRole
+  passwordHash String
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+}
+
+model CitizenReport {
+  id                String       @id @default(cuid())
+  code              String       @unique
+  jobId             String
+  reason            ReportReason
+  evidenceSummary   String
+  jobStatusAtReport JobStatus
+  status            ReportStatus @default(open)
+  resolutionNote    String?
+  resolvedByModId   String?
+  resolvedAt        DateTime?
+  slaDueAt          DateTime
+  createdAt         DateTime     @default(now())
+
+  job JobListing @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([status, slaDueAt])
+}
+
+model BlockedPhone {
+  id             String   @id @default(cuid())
+  phoneHash      String   @unique
+  phoneMasked    String
+  reason         String
+  blockedByModId String
+  reportId       String?
+  createdAt      DateTime @default(now())
+}
+
+model DataRequest {
+  id                String            @id @default(cuid())
+  phoneHash         String
+  phoneMasked       String
+  requestType       DataRequestType
+  requestedDistrict DistrictCilegon?
+  note              String?
+  status            DataRequestStatus @default(pending)
+  slaDueAt          DateTime
+  processedByModId  String?
+  processedAt       DateTime?
+  createdAt         DateTime          @default(now())
+
+  @@index([phoneHash, createdAt(sort: Desc)])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  action     String
+  detail     String
+  actorId    String
+  actorRole  String
+  targetType String?
+  targetId   String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+}
+
+model TelemetryEvent {
+  id        String           @id @default(cuid())
+  eventName String
+  jobId     String?
+  district  DistrictCilegon?
+  category  JobCategory?
+  createdAt DateTime         @default(now())
+
+  @@index([eventName, createdAt(sort: Desc)])
+}
